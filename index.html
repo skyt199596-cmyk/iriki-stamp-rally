@@ -247,7 +247,7 @@ nav button.active{color:var(--gold)}
   document.querySelectorAll("nav button").forEach(function(b){b.addEventListener("click",function(){show(b.dataset.page)})});
 
   /* 達成順位 */
-  var busy=false;
+  var busy=false,lastErr="";
   function ensureOrder(){
     if(acquired().length<4||busy)return;
     if(!COUNTER_URL){
@@ -256,9 +256,14 @@ nav button.active{color:var(--gold)}
     }
     if(load(K_SYNC,false)){render();return}
     busy=true;render();
-    fetch(COUNTER_URL+"?action=complete").then(function(r){return r.json()}).then(function(j){
+    lastErr="";
+    fetch(COUNTER_URL+"?action=complete&_="+Date.now()).then(function(r){
+      if(!r.ok)throw new Error("HTTP "+r.status);return r.text();
+    }).then(function(x){
+      var j;try{j=JSON.parse(x)}catch(e){throw new Error("応答の形式が違います（Apps Scriptの公開設定を確認）")}
       if(j&&j.order){store(K_ORD,j.order);store(K_TOT,j.order);store(K_SYNC,true)}
-    }).catch(function(){}).then(function(){busy=false;render()});
+      else throw new Error("順位が返ってきませんでした")
+    }).catch(function(e){lastErr=(e&&e.message)||String(e)}).then(function(){busy=false;render()});
   }
 
   function render(){
@@ -272,7 +277,9 @@ nav button.active{color:var(--gold)}
       if(ok){d.textContent=t("done",{n:ord})}
       else if(busy){d.textContent=t("wait")}
       else{
-        d.textContent=t("fail");d.appendChild(document.createElement("br"));
+        d.textContent=t("fail");
+        if(lastErr){var sm=document.createElement("div");sm.style.cssText="font-size:.75rem;font-weight:400;color:#888;margin-top:4px;word-break:break-all";sm.textContent="("+lastErr+")";d.appendChild(sm)}
+        d.appendChild(document.createElement("br"));
         var b=document.createElement("button");b.className="btn small";b.textContent=t("retry");b.onclick=ensureOrder;d.appendChild(b);
       }
       area.appendChild(d);
@@ -394,17 +401,19 @@ nav button.active{color:var(--gold)}
     $("#admin").classList.remove("hidden");
     var call=function(qs){
       if(!COUNTER_URL){alert("COUNTER_URL が設定されていません");return Promise.reject()}
-      return fetch(COUNTER_URL+"?"+qs).then(function(r){return r.json()});
+      return fetch(COUNTER_URL+"?"+qs+"&_="+Date.now()).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(function(x){
+        try{return JSON.parse(x)}catch(e){throw new Error("応答の形式が違います（Apps Scriptの公開設定を確認）")}
+      });
     };
     $("#ad-show").onclick=function(){
-      call("action=get").then(function(j){alert("現在の達成者数："+j.order+"人")}).catch(function(){});
+      call("action=get").then(function(j){alert("現在の達成者数："+j.order+"人")}).catch(function(e){if(e)alert("通信エラー："+(e.message||e))});
     };
     $("#ad-reset").onclick=function(){
       var k=prompt("合言葉を入力してください");if(!k)return;
       if(!confirm("達成者数を0人に戻します。よろしいですか？"))return;
       call("action=reset&key="+encodeURIComponent(k)).then(function(j){
         alert(j.error?"合言葉が違います":"達成者数を0人に戻しました");
-      }).catch(function(){});
+      }).catch(function(e){if(e)alert("通信エラー："+(e.message||e))});
     };
     $("#ad-wipe").onclick=function(){
       if(!confirm("この端末の全データ（スタンプ・達成順位）を削除します。よろしいですか？"))return;
