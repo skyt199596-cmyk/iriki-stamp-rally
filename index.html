@@ -159,6 +159,9 @@ nav button.active{color:var(--gold)}
      Google Apps Script のURL（…/exec）をここに貼ります。空のままだと端末ごとの数え方になります。 */
   var COUNTER_URL="https://script.google.com/macros/s/AKfycbxXj4qCjmBGjRg0t06bPE6PgCExFGHV55wTHWaCG9kTqDMmfGm8bBeVvbQpP7dLuBajDw/exec";
 
+  /* もう一度遊ぶとき、達成順位もリセットして新しく数えるか（true＝新しい順位になる / false＝前回の順位のまま） */
+  var COUNT_AGAIN=true;
+
   var T={
   ja:{title:"入来麓武家屋敷群 重ね押しスタンプラリー",h1:"入来麓武家屋敷群",h2:"〜 重ね押しスタンプラリー 〜",
     nav1:"ホーム",nav2:"ガイド",nav3:"地図",nav4:"使い方",
@@ -181,7 +184,7 @@ nav button.active{color:var(--gold)}
     w2t:"歩きスマホをしない",w2d:"：不揃いな石垣や階段では、立ち止まってから操作してください。",
     w3t:"歴史的建造物・石垣を守る",w3d:"：登ったり、傷つけたりしないでください。",w4t:"ゴミは持ち帰る",
     u3:"アプリご利用上の注意",n1:"ブラウザのキャッシュや履歴を削除すると、獲得したスタンプがリセットされます。",n2:"QRコードの読み取りには、カメラへのアクセス許可が必要です。",
-    rs_t:"スタンプのリセット",rs_d:"この端末で獲得したスタンプを消して、最初からやり直せます。（達成順位は変わりません）",rs_b:"🔄 スタンプをリセット",again:"🔁 もう一度遊ぶ",ag_c:"スタンプをリセットして、最初から遊びます。イラストの保存はお済みですか？（達成順位は変わりません）",rs_c:"この端末で獲得したスタンプをすべて消します。よろしいですか？",
+    rs_t:"スタンプのリセット",rs_d:"この端末で獲得したスタンプを消して、最初からやり直せます。",rs_b:"🔄 スタンプをリセット",again:"🔁 もう一度遊ぶ",ag_c:"スタンプをリセットして、最初から遊びます。イラストの保存はお済みですか？",nk:"（達成順位は変わりません）",nn:"（もう一度達成すると、新しい達成順位になります）",rs_c:"この端末で獲得したスタンプをすべて消します。よろしいですか？",
     t_got:"獲得済みです",t_got2:"{s} のスタンプはすでに押されています。",t_new:"✓ {s} のスタンプを獲得！",t_tip:"豆知識：",
     sc_t:"QRコードを枠内に写してください",sc_close:"閉じる",sc_nocam:"このブラウザではカメラを使えません。HTTPSのページを、SafariやChromeなどの標準ブラウザで開いてください。",
     sc_prep:"読み取り機能を準備しています…",sc_lib:"読み取り機能を読み込めませんでした。通信状況を確認するか、標準のカメラアプリでQRコードを読み取ってください。",
@@ -208,7 +211,7 @@ nav button.active{color:var(--gold)}
     w2t:"No walking while using your phone",w2d:": Stop before using your phone on uneven stone walls and steps.",
     w3t:"Protect historic buildings and walls",w3d:": Do not climb on them or damage them.",w4t:"Take your trash home.",
     u3:"Notes on Using This App",n1:"Clearing your browser's cache or history will reset your stamps.",n2:"Camera access must be allowed to scan QR codes.",
-    rs_t:"Reset Stamps",rs_d:"Clear the stamps collected on this device and start over. (Your completion number will not change.)",rs_b:"🔄 Reset stamps",again:"🔁 Play again",ag_c:"This will clear your stamps so you can play again from the start. Have you saved your illustration? (Your completion number will not change.)",rs_c:"This will clear all stamps collected on this device. Continue?",
+    rs_t:"Reset Stamps",rs_d:"Clear the stamps collected on this device and start over.",rs_b:"🔄 Reset stamps",again:"🔁 Play again",ag_c:"This will clear your stamps so you can play again from the start. Have you saved your illustration?",nk:"(Your completion number will not change.)",nn:"(If you complete it again, you will get a new completion number.)",rs_c:"This will clear all stamps collected on this device. Continue?",
     t_got:"Already collected",t_got2:"The stamp for {s} has already been collected.",t_new:"✓ Stamp collected: {s}",t_tip:"Trivia: ",
     sc_t:"Point the camera at the QR code",sc_close:"Close",sc_nocam:"The camera is not available. Open this page over HTTPS in a standard browser such as Safari or Chrome.",
     sc_prep:"Preparing the scanner…",sc_lib:"Couldn't load the scanner. Check your connection, or scan the QR code with your phone's camera app.",
@@ -248,6 +251,30 @@ nav button.active{color:var(--gold)}
 
   /* 達成順位 */
   var busy=false,lastErr="";
+  var K_TOKEN="iriki_order_token";
+
+  /* Apps Scriptとの通信：まずJSONP（iPhone/iPadのSafariでも通りやすい）、だめなら通常のfetch */
+  function jsonp(qs,ms){
+    return new Promise(function(res,rej){
+      var cb="irk_"+Date.now()+"_"+Math.floor(Math.random()*1e6),sc=document.createElement("script"),done=false,tm;
+      function end(){done=true;clearTimeout(tm);try{delete window[cb]}catch(e){window[cb]=undefined}if(sc.parentNode)sc.parentNode.removeChild(sc)}
+      tm=setTimeout(function(){if(!done){end();rej(new Error("応答がありません"))}},ms||12000);
+      window[cb]=function(j){if(done)return;end();res(j)};
+      sc.onerror=function(){if(done)return;end();rej(new Error("読み込み失敗"))};
+      sc.src=COUNTER_URL+"?"+qs+"&callback="+cb+"&_="+Date.now();
+      document.head.appendChild(sc);
+    });
+  }
+  function api(qs){
+    return jsonp(qs).catch(function(e1){
+      return fetch(COUNTER_URL+"?"+qs+"&_="+Date.now()).then(function(r){
+        if(!r.ok)throw new Error("HTTP "+r.status);return r.text();
+      }).then(function(x){
+        try{return JSON.parse(x)}catch(e){throw new Error("応答の形式が違います")}
+      }).catch(function(e2){throw new Error(e1.message+" / "+((e2&&e2.message)||e2))});
+    });
+  }
+
   function ensureOrder(){
     if(acquired().length<4||busy)return;
     if(!COUNTER_URL){
@@ -257,11 +284,10 @@ nav button.active{color:var(--gold)}
     if(load(K_SYNC,false)){render();return}
     busy=true;render();
     lastErr="";
-    fetch(COUNTER_URL+"?action=complete&_="+Date.now()).then(function(r){
-      if(!r.ok)throw new Error("HTTP "+r.status);return r.text();
-    }).then(function(x){
-      var j;try{j=JSON.parse(x)}catch(e){throw new Error("応答の形式が違います（Apps Scriptの公開設定を確認）")}
-      if(j&&j.order){store(K_ORD,j.order);store(K_TOT,j.order);store(K_SYNC,true)}
+    var tok=load(K_TOKEN,null);
+    if(!tok){tok=(Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/[^A-Za-z0-9]/g,"");store(K_TOKEN,tok)}
+    api("action=complete&id="+tok).then(function(j){
+      if(j&&j.order){store(K_ORD,j.order);store(K_TOT,j.order);store(K_SYNC,true);try{localStorage.removeItem(K_TOKEN)}catch(e){}}
       else throw new Error("順位が返ってきませんでした")
     }).catch(function(e){lastErr=(e&&e.message)||String(e)}).then(function(){busy=false;render()});
   }
@@ -389,8 +415,8 @@ nav button.active{color:var(--gold)}
 
   /* この端末のスタンプのリセット（達成順位は残す） */
   function resetStamps(msg){
-    if(!confirm(t(msg)))return;
-    try{localStorage.removeItem(K_ST)}catch(e){}
+    if(!confirm(t(msg)+"\n"+t(COUNT_AGAIN?"nn":"nk")))return;
+    try{localStorage.removeItem(K_ST);if(COUNT_AGAIN){localStorage.removeItem(K_ORD);localStorage.removeItem(K_SYNC);localStorage.removeItem(K_TOKEN)}}catch(e){}
     render();show("home");
   }
   $("#btn-reset").addEventListener("click",function(){resetStamps("rs_c")});
@@ -401,9 +427,7 @@ nav button.active{color:var(--gold)}
     $("#admin").classList.remove("hidden");
     var call=function(qs){
       if(!COUNTER_URL){alert("COUNTER_URL が設定されていません");return Promise.reject()}
-      return fetch(COUNTER_URL+"?"+qs+"&_="+Date.now()).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(function(x){
-        try{return JSON.parse(x)}catch(e){throw new Error("応答の形式が違います（Apps Scriptの公開設定を確認）")}
-      });
+      return api(qs);
     };
     $("#ad-show").onclick=function(){
       call("action=get").then(function(j){alert("現在の達成者数："+j.order+"人")}).catch(function(e){if(e)alert("通信エラー："+(e.message||e))});
